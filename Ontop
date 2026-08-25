@@ -1,0 +1,685 @@
+-- ==============================================================================
+-- ❄️ ZYNX HUD - GREEDY GROW (MINI MOBILE EDITION) 
+-- Cập nhật: Tab Player Siêu Nhỏ, Main HUD Gọn Gàng, Thêm Màu, Auto Sell Thông Minh
+-- ==============================================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local isVisible = false
+local isLightningWarningEnabled = false
+local currentAccentColor = Color3.fromRGB(110, 160, 255)
+local currentCustomFont = Enum.Font.GothamBold
+
+-- BIẾN ĐIỀU KHIỂN CÁC MODULE 
+local isAutoCollect = false
+local isAntiLightningBuff = false
+local isAutoHarvestInstant = false
+local isAutoSell = false -- BIẾN MỚI CHO AUTO SELL
+
+-- ==============================================================================
+-- 1. SETUP GUI & BLACK BLUR 
+-- ==============================================================================
+local guiName = "ZynxHUD_Mobile_Mini"
+local targetParent = pcall(function() return gethui() end) and gethui() or game:GetService("CoreGui")
+if not targetParent then targetParent = LocalPlayer:WaitForChild("PlayerGui") end
+
+for _, v in pairs(targetParent:GetChildren()) do
+    if v.Name == guiName then v:Destroy() end
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = guiName
+gui.ResetOnSpawn = false
+gui.Parent = targetParent
+
+local blackBlurEffect = Instance.new("BlurEffect")
+blackBlurEffect.Size = 0
+pcall(function() blackBlurEffect.Parent = Lighting end)
+
+local snowContainer = Instance.new("Folder", gui)
+local snowflakes = {}
+
+for i = 1, 20 do
+    local snow = Instance.new("TextLabel")
+    snow.Size = UDim2.new(0, 12, 0, 12)
+    snow.BackgroundTransparency = 1
+    snow.Text = "❄️"
+    snow.TextSize = math.random(10, 16)
+    snow.TextTransparency = math.random(20, 60) / 100
+    snow.Parent = snowContainer
+    snow.Visible = false
+    
+    table.insert(snowflakes, {
+        Obj = snow, 
+        BaseX = math.random(), 
+        Y = math.random() * -1, 
+        Speed = math.random(3, 8)/1000, 
+        Sway = math.random(2, 5)
+    })
+end
+
+local accentElements = {}
+
+-- ==============================================================================
+-- 2. NÚT NỔI ZYNX (CUSTOM TOUCH)
+-- ==============================================================================
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 40, 0, 40)
+toggleBtn.Position = UDim2.new(0, 15, 0, 100)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+toggleBtn.Text = "Z"
+toggleBtn.Font = Enum.Font.GothamBlack
+toggleBtn.TextSize = 20
+toggleBtn.TextColor3 = currentAccentColor
+toggleBtn.Active = true
+toggleBtn.Parent = gui
+
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
+local tStroke = Instance.new("UIStroke", toggleBtn)
+tStroke.Color = currentAccentColor
+tStroke.Thickness = 2.5
+
+-- ==============================================================================
+-- 3. MODULE TAB PLAYER (THU GỌN CHUẨN 2X2 MINIMALIST)
+-- ==============================================================================
+local topTabFrame = Instance.new("Frame", gui)
+topTabFrame.AnchorPoint = Vector2.new(0.5, 0)
+topTabFrame.Position = UDim2.new(0.5, 0, 0, 10)
+topTabFrame.Size = UDim2.new(0, 260, 0, 28) -- SIÊU NHỎ GỌN
+topTabFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
+topTabFrame.BackgroundTransparency = 0.15
+
+Instance.new("UICorner", topTabFrame).CornerRadius = UDim.new(0, 4)
+
+local topStroke = Instance.new("UIStroke", topTabFrame)
+topStroke.Color = currentAccentColor
+topStroke.Thickness = 1.5
+
+-- User label
+local userLabel = Instance.new("TextLabel", topTabFrame)
+userLabel.Size = UDim2.new(0, 70, 1, 0)
+userLabel.Position = UDim2.new(0, 10, 0, 0)
+userLabel.BackgroundTransparency = 1
+userLabel.TextColor3 = currentAccentColor
+userLabel.Font = Enum.Font.GothamBold
+userLabel.TextSize = 11
+userLabel.TextXAlignment = Enum.TextXAlignment.Left
+userLabel.Text = "👑 zynx"
+
+-- Thông số FPS/Ping thu gọn
+local statsText = Instance.new("TextLabel", topTabFrame)
+statsText.Size = UDim2.new(0, 90, 1, 0)
+statsText.Position = UDim2.new(0, 80, 0, 0)
+statsText.BackgroundTransparency = 1
+statsText.TextColor3 = Color3.fromRGB(220, 220, 240)
+statsText.Font = Enum.Font.GothamBold
+statsText.TextSize = 10
+statsText.TextXAlignment = Enum.TextXAlignment.Center
+statsText.Text = "60 FPS | 50ms"
+
+-- Thông tin thời gian sét đánh xuống cây
+local lightningTabInfo = Instance.new("TextLabel", topTabFrame)
+lightningTabInfo.Size = UDim2.new(0, 75, 1, 0)
+lightningTabInfo.Position = UDim2.new(1, -85, 0, 0)
+lightningTabInfo.BackgroundTransparency = 1
+lightningTabInfo.TextColor3 = Color3.fromRGB(255, 100, 100)
+lightningTabInfo.Font = Enum.Font.GothamBold
+lightningTabInfo.TextSize = 10
+lightningTabInfo.TextXAlignment = Enum.TextXAlignment.Right
+lightningTabInfo.Text = "⚡ An toàn"
+
+-- Vòng lặp cập nhật FPS, Ping (Bỏ biểu đồ cột cho gọn)
+RunService.RenderStepped:Connect(function(dt)
+    local fps = math.floor(1 / dt)
+    local ping = 50
+    pcall(function() ping = math.floor(LocalPlayer:GetNetworkPing() * 1000) end)
+    statsText.Text = string.format("%d FPS | %dms", fps, ping)
+end)
+
+local function setSystemAccentColor(newColor)
+    currentAccentColor = newColor
+    tStroke.Color = newColor
+    toggleBtn.TextColor3 = newColor
+    topStroke.Color = newColor
+    userLabel.TextColor3 = newColor
+    
+    for _, elem in ipairs(accentElements) do
+        if elem.Type == "Button" and elem.IsActive then
+            elem.Obj.BackgroundColor3 = newColor
+        elseif elem.Type == "Stroke" then
+            elem.Obj.Color = newColor
+        end
+    end
+end
+
+-- ==============================================================================
+-- 4. MAIN MENU (THU NHỎ KÍCH THƯỚC DÀNH CHO MOBILE)
+-- ==============================================================================
+local mainFrame = Instance.new("CanvasGroup")
+mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+mainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+mainFrame.Size = UDim2.new(0, 280, 0, 160) -- SIZE ĐÓNG NHỎ HƠN
+mainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+mainFrame.Active = true
+mainFrame.GroupTransparency = 1
+mainFrame.Visible = false
+mainFrame.Parent = gui
+
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = Color3.fromRGB(50, 50, 70)
+table.insert(accentElements, {Type = "Stroke", Obj = mainStroke})
+
+local header = Instance.new("Frame", mainFrame)
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 8)
+
+local title = Instance.new("TextLabel", header)
+title.Size = UDim2.new(1, -20, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 12
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Text = "⚡ ZYNX HUD | GREEDY GROW ❄️"
+
+local contentArea = Instance.new("ScrollingFrame", mainFrame)
+contentArea.Size = UDim2.new(1, -16, 1, -44)
+contentArea.Position = UDim2.new(0, 8, 0, 40)
+contentArea.BackgroundTransparency = 1
+contentArea.ScrollBarThickness = 2
+contentArea.CanvasSize = UDim2.new(0, 0, 0, 520) -- Tăng độ dài cuộn do thêm tính năng
+contentArea.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+local listLayout = Instance.new("UIListLayout", contentArea)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 6)
+
+local allTextLabels = {title, userLabel}
+
+local function applyGlobalFont(newFont)
+    currentCustomFont = newFont
+    for _, lbl in ipairs(allTextLabels) do
+        if lbl and lbl.Parent then lbl.Font = newFont end
+    end
+end
+
+local layoutOrderCounter = 1
+
+local function createToggle(titleText, descText, callback, isButton)
+    local row = Instance.new("Frame", contentArea)
+    row.LayoutOrder = layoutOrderCounter
+    layoutOrderCounter = layoutOrderCounter + 1
+    row.Size = UDim2.new(1, -10, 0, 45)
+    row.BackgroundColor3 = Color3.fromRGB(26, 26, 35)
+    Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+    
+    local tLbl = Instance.new("TextLabel", row)
+    tLbl.Size = UDim2.new(0, 180, 0, 18)
+    tLbl.Position = UDim2.new(0, 10, 0, 6)
+    tLbl.BackgroundTransparency = 1
+    tLbl.TextColor3 = Color3.fromRGB(240, 240, 255)
+    tLbl.TextSize = 12
+    tLbl.Font = currentCustomFont
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left
+    tLbl.Text = titleText
+    table.insert(allTextLabels, tLbl)
+    
+    local dLbl = Instance.new("TextLabel", row)
+    dLbl.Size = UDim2.new(0, 180, 0, 14)
+    dLbl.Position = UDim2.new(0, 10, 0, 24)
+    dLbl.BackgroundTransparency = 1
+    dLbl.TextColor3 = Color3.fromRGB(150, 150, 170)
+    dLbl.TextSize = 10
+    dLbl.Font = Enum.Font.Gotham
+    dLbl.TextXAlignment = Enum.TextXAlignment.Left
+    dLbl.Text = descText
+    
+    local btn = Instance.new("TextButton", row)
+    btn.Size = isButton and UDim2.new(0, 75, 0, 24) or UDim2.new(0, 42, 0, 20)
+    btn.Position = isButton and UDim2.new(1, -85, 0.5, -12) or UDim2.new(1, -52, 0.5, -10)
+    btn.BackgroundColor3 = isButton and currentAccentColor or Color3.fromRGB(40, 40, 55)
+    btn.Text = isButton and "🔍 Check" or ""
+    btn.Font = currentCustomFont
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextSize = 10
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+    table.insert(allTextLabels, btn)
+    
+    local elemData = {Type = "Button", Obj = btn, IsActive = isButton}
+    table.insert(accentElements, elemData)
+    
+    if not isButton then
+        local knob = Instance.new("Frame", btn)
+        knob.Size = UDim2.new(0, 16, 0, 16)
+        knob.Position = UDim2.new(0, 2, 0.5, -8)
+        knob.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+        Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+        
+        local active = false
+        btn.MouseButton1Click:Connect(function()
+            active = not active
+            elemData.IsActive = active
+            TweenService:Create(btn, TweenInfo.new(0.25), {BackgroundColor3 = active and currentAccentColor or Color3.fromRGB(40, 40, 55)}):Play()
+            TweenService:Create(knob, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = active and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)}):Play()
+            callback(active)
+        end)
+    else
+        btn.MouseButton1Click:Connect(callback)
+    end
+end
+
+-- ==============================================================================
+-- 🎨 BẢNG MÀU HÌNH QUẠT (ĐÃ THÊM MÀU MỚI & THU GỌN LẠI)
+-- ==============================================================================
+local fanPaletteRow = Instance.new("Frame", contentArea)
+fanPaletteRow.LayoutOrder = layoutOrderCounter
+layoutOrderCounter = layoutOrderCounter + 1
+fanPaletteRow.Size = UDim2.new(1, -10, 0, 52)
+fanPaletteRow.BackgroundColor3 = Color3.fromRGB(26, 26, 35)
+Instance.new("UICorner", fanPaletteRow).CornerRadius = UDim.new(0, 6)
+
+local pLbl = Instance.new("TextLabel", fanPaletteRow)
+pLbl.Size = UDim2.new(1, -20, 0, 16)
+pLbl.Position = UDim2.new(0, 10, 0, 4)
+pLbl.BackgroundTransparency = 1
+pLbl.TextColor3 = Color3.fromRGB(240, 240, 255)
+pLbl.TextSize = 11
+pLbl.Font = Enum.Font.GothamBold
+pLbl.TextXAlignment = Enum.TextXAlignment.Left
+pLbl.Text = "🎨 Bảng Màu (Theme Palette)"
+table.insert(allTextLabels, pLbl)
+
+local paletteContainer = Instance.new("Frame", fanPaletteRow)
+paletteContainer.Size = UDim2.new(1, -20, 0, 22)
+paletteContainer.Position = UDim2.new(0, 10, 0, 22)
+paletteContainer.BackgroundTransparency = 1
+
+local fanColors = {
+    {Color = Color3.fromRGB(110, 160, 255), Name = "Cyan"},
+    {Color = Color3.fromRGB(180, 100, 255), Name = "Purple"},
+    {Color = Color3.fromRGB(255, 110, 180), Name = "Rose"},
+    {Color = Color3.fromRGB(80, 220, 140), Name = "Emerald"},
+    {Color = Color3.fromRGB(255, 140, 60), Name = "Orange"},
+    {Color = Color3.fromRGB(255, 215, 0), Name = "Gold"},
+    {Color = Color3.fromRGB(255, 60, 60), Name = "Ruby"},     -- Màu mới
+    {Color = Color3.fromRGB(50, 100, 255), Name = "Sapphire"}, -- Màu mới
+    {Color = Color3.fromRGB(240, 240, 240), Name = "Pearl"}    -- Màu mới
+}
+
+for i, colorInfo in ipairs(fanColors) do
+    local colorBtn = Instance.new("TextButton", paletteContainer)
+    colorBtn.Size = UDim2.new(0, 20, 0, 20) -- Nhỏ lại để nhét vừa 9 màu
+    colorBtn.Position = UDim2.new(0, (i - 1) * 25, 0, 0) -- Khoảng cách hẹp lại
+    colorBtn.BackgroundColor3 = colorInfo.Color
+    colorBtn.Text = ""
+    Instance.new("UICorner", colorBtn).CornerRadius = UDim.new(0, 4) 
+    
+    local cStroke = Instance.new("UIStroke", colorBtn)
+    cStroke.Color = Color3.fromRGB(255, 255, 255)
+    cStroke.Transparency = 0.8
+    cStroke.Thickness = 1
+    
+    colorBtn.MouseButton1Click:Connect(function()
+        setSystemAccentColor(colorInfo.Color)
+        for _, child in ipairs(paletteContainer:GetChildren()) do
+            if child:IsA("TextButton") then child.Size = UDim2.new(0, 20, 0, 20) end
+        end
+        colorBtn:TweenSize(UDim2.new(0, 24, 0, 24), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.15, true)
+    end)
+end
+
+-- ==============================================================================
+-- CÁC CHỨC NĂNG CHÍNH ĐƯỢC GIỮ NGUYÊN + THÊM AUTO SELL
+-- ==============================================================================
+createToggle("📡 Cảm Biến Sét (1.4s)", "Bắt nhịp chuẩn 1.4s 🎯", function(state) isLightningWarningEnabled = state end, false)
+createToggle("🚨 Test Khung Báo", "Thử nghiệm báo sét ⚡", function() startWarningSequence() end, true)
+createToggle("🍎 Auto Nhặt Fruit", "Gom hoa quả quanh nhân vật 🧺", function(state) isAutoCollect = state end, false)
+createToggle("🛡️ Buff Cây (Chống Lag)", "Quét cực mượt, không lag 🌿", function(state) isAntiLightningBuff = state end, false)
+createToggle("⚡ Auto Thu Hoạch Tức Thì", "Ấn E ngay khi báo động ⚡", function(state) isAutoHarvestInstant = state end, false)
+
+-- MODULE MỚI: AUTO SELL
+createToggle("💰 Auto Sell (Bán Tự Động)", "Tự dò chỗ bán và dịch chuyển tới 💸", function(state) isAutoSell = state end, false)
+
+-- MODULE ĐỔI FONT
+local fonts = {Enum.Font.GothamBold, Enum.Font.FredokaOne, Enum.Font.Montserrat}
+local fontNames = {"Gotham", "Fredoka", "Montser"}
+local currentFontIdx = 1
+
+local fontBtn = Instance.new("TextButton", contentArea)
+fontBtn.Size = UDim2.new(1, -10, 0, 28)
+fontBtn.LayoutOrder = layoutOrderCounter
+layoutOrderCounter = layoutOrderCounter + 1
+fontBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+fontBtn.Text = "🔤 Đổi Font: " .. fontNames[currentFontIdx]
+fontBtn.Font = Enum.Font.GothamBold
+fontBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fontBtn.TextSize = 11
+Instance.new("UICorner", fontBtn).CornerRadius = UDim.new(0, 6)
+table.insert(allTextLabels, fontBtn)
+
+fontBtn.MouseButton1Click:Connect(function()
+    currentFontIdx = currentFontIdx % #fonts + 1
+    fontBtn.Text = "🔤 Đổi Font: " .. fontNames[currentFontIdx]
+    applyGlobalFont(fonts[currentFontIdx])
+end)
+
+-- ==============================================================================
+-- 5. LOGIC ANIMATION ZOOM IN / ZOOM OUT (SIZE THU NHỎ DÀNH CHO MOBILE)
+-- ==============================================================================
+local OPEN_SIZE = UDim2.new(0, 340, 0, 240) -- KÍCH THƯỚC MỞ ĐƯỢC THU NHỎ
+local CLOSED_SIZE = UDim2.new(0, 280, 0, 160)
+
+local function toggleGui()
+    isVisible = not isVisible
+    
+    if blackBlurEffect.Parent then
+        TweenService:Create(blackBlurEffect, TweenInfo.new(0.4), {Size = isVisible and 20 or 0}):Play()
+    end
+    
+    if isVisible then
+        mainFrame.Visible = true
+        mainFrame.GroupTransparency = 1
+        mainFrame.Size = CLOSED_SIZE
+        for _, s in pairs(snowflakes) do s.Obj.Visible = true end
+        TweenService:Create(mainFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            GroupTransparency = 0, Size = OPEN_SIZE
+        }):Play()
+    else
+        for _, s in pairs(snowflakes) do s.Obj.Visible = false end
+        local tw = TweenService:Create(mainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+            GroupTransparency = 1, Size = CLOSED_SIZE
+        })
+        tw:Play()
+        tw.Completed:Connect(function() if not isVisible then mainFrame.Visible = false end end)
+    end
+end
+
+local isDraggingBtn = false
+local dragStartPos, startBtnPos
+
+toggleBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        isDraggingBtn = true
+        dragStartPos = input.Position
+        startBtnPos = toggleBtn.Position
+    end
+end)
+
+toggleBtn.InputChanged:Connect(function(input)
+    if isDraggingBtn and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = input.Position - dragStartPos
+        toggleBtn.Position = UDim2.new(startBtnPos.X.Scale, startBtnPos.X.Offset + delta.X, startBtnPos.Y.Scale, startBtnPos.Y.Offset + delta.Y)
+    end
+end)
+
+toggleBtn.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        isDraggingBtn = false
+        if (input.Position - dragStartPos).Magnitude < 10 then toggleGui() end
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if not gp and input.KeyCode == Enum.KeyCode.K then toggleGui() end
+end)
+
+RunService.Heartbeat:Connect(function()
+    if isVisible then
+        local t = tick()
+        for _, snow in ipairs(snowflakes) do
+            snow.Y = snow.Y + snow.Speed
+            if snow.Y > 1.1 then snow.Y = -0.1 snow.BaseX = math.random() end
+            snow.Obj.Position = UDim2.new(snow.BaseX + math.sin(t * snow.Sway) * 0.03, 0, snow.Y, 0)
+        end
+    end
+end)
+
+-- ==============================================================================
+-- 6. HUD CẢNH BÁO SÉT (GIỮ NGUYÊN)
+-- ==============================================================================
+local warningUI = Instance.new("CanvasGroup", gui)
+warningUI.AnchorPoint = Vector2.new(1, 1)
+warningUI.Position = UDim2.new(1, -20, 1, -20)
+warningUI.Size = UDim2.new(0, 200, 0, 55)
+warningUI.BackgroundColor3 = Color3.fromRGB(20, 5, 5)
+warningUI.GroupTransparency = 1
+warningUI.Visible = false
+Instance.new("UICorner", warningUI).CornerRadius = UDim.new(0, 8)
+local wStroke = Instance.new("UIStroke", warningUI)
+wStroke.Color = Color3.fromRGB(255, 60, 60)
+wStroke.Thickness = 2
+
+local wIcon = Instance.new("TextLabel", warningUI)
+wIcon.Size = UDim2.new(0, 40, 1, 0)
+wIcon.BackgroundTransparency = 1
+wIcon.Text = "⚡"
+wIcon.TextSize = 22
+wIcon.Font = Enum.Font.GothamBlack
+
+local wTitle = Instance.new("TextLabel", warningUI)
+wTitle.Size = UDim2.new(1, -45, 0, 18)
+wTitle.Position = UDim2.new(0, 40, 0, 8)
+wTitle.BackgroundTransparency = 1
+wTitle.TextColor3 = Color3.fromRGB(255, 80, 80)
+wTitle.Text = "CẢNH BÁO SÉT!"
+wTitle.TextSize = 12
+wTitle.Font = Enum.Font.GothamBlack
+wTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local wTime = Instance.new("TextLabel", warningUI)
+wTime.Size = UDim2.new(1, -45, 0, 18)
+wTime.Position = UDim2.new(0, 40, 0, 26)
+wTime.BackgroundTransparency = 1
+wTime.TextColor3 = Color3.fromRGB(255, 200, 200)
+wTime.Text = "Né ngay: 1.4s"
+wTime.TextSize = 11
+wTime.Font = Enum.Font.GothamBold
+wTime.TextXAlignment = Enum.TextXAlignment.Left
+
+local alarm = Instance.new("Sound", warningUI)
+alarm.SoundId = "rbxassetid://6008327315"
+alarm.Volume = 1.5
+
+local isCountingDown = false
+
+function startWarningSequence()
+    if isCountingDown then return end
+    isCountingDown = true
+    warningUI.Visible = true
+    warningUI.GroupTransparency = 1
+    warningUI.Size = UDim2.new(0, 150, 0, 45)
+    
+    TweenService:Create(warningUI, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        GroupTransparency = 0, Size = UDim2.new(0, 200, 0, 55)
+    }):Play()
+    
+    alarm:Play()
+    
+    if isAutoHarvestInstant then
+        pcall(function()
+            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, prompt in pairs(workspace:GetDescendants()) do
+                    if prompt:IsA("ProximityPrompt") and prompt.Parent:IsA("BasePart") then
+                        if (hrp.Position - prompt.Parent.Position).Magnitude <= 20 then
+                            fireproximityprompt(prompt, 1, true)
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    
+    local flash = TweenService:Create(wStroke, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, true), {Transparency = 1})
+    flash:Play()
+    
+    task.spawn(function()
+        local startTime = tick()
+        local duration = 1.4
+        while isCountingDown do
+            local remaining = duration - (tick() - startTime)
+            if remaining <= 0 then
+                wTime.Text = "💥 SÉT ĐÁNH!"
+                lightningTabInfo.Text = "⚡ ĐÁNH! 💥"
+                break
+            end
+            local timeStr = string.format("%.1fs", remaining)
+            wTime.Text = "Né ngay: " .. timeStr
+            lightningTabInfo.Text = "⚡ " .. timeStr
+            task.wait(0.01) 
+        end
+        task.wait(0.4)
+        local tw = TweenService:Create(warningUI, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+            GroupTransparency = 1, Size = UDim2.new(0, 150, 0, 45)
+        })
+        tw:Play()
+        tw.Completed:Connect(function()
+            if isCountingDown then
+                flash:Cancel()
+                wStroke.Transparency = 0
+                warningUI.Visible = false
+                alarm:Stop()
+                isCountingDown = false
+                lightningTabInfo.Text = "⚡ An toàn"
+            end
+        end)
+    end)
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+    if not isLightningWarningEnabled or isCountingDown then return end
+    task.wait(0.02) 
+    local isWarning = false
+    local pos = nil
+    
+    if obj:IsA("BasePart") then
+        local nameStr = obj.Name:lower()
+        if nameStr:find("warn") or nameStr:find("indicator") or nameStr:find("shadow") or nameStr:find("zone") then
+            isWarning = true; pos = obj.Position
+        end
+        if obj.Transparency > 0 and (obj.Color.R > 0.8 and obj.Color.G < 0.2 and obj.Color.B < .2) then
+            isWarning = true; pos = obj.Position
+        end
+    end
+    
+    if isWarning and pos then
+        local char = LocalPlayer.Character
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            if (char.HumanoidRootPart.Position - pos).Magnitude <= 30 then
+                startWarningSequence()
+            end
+        end
+    end
+end)
+
+-- ==============================================================================
+-- 7. VÒNG LẶP AUTO SELL (TÍNH NĂNG MỚI ĐƯỢC THÊM VÀO)
+-- ==============================================================================
+task.spawn(function()
+    while task.wait(1) do
+        if isAutoSell then
+            local char = LocalPlayer.Character
+            if not char or not char:FindFirstChild("HumanoidRootPart") then continue end
+            local hrp = char.HumanoidRootPart
+            
+            -- Bước 1: Auto-Detect RemoteEvent (Bán từ xa không cần bay - Rất an toàn)
+            local firedRemote = false
+            pcall(function()
+                for _, v in pairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+                    if v:IsA("RemoteEvent") and (v.Name:lower():find("sell") or v.Name:lower():find("cash")) then
+                        v:FireServer()
+                        firedRemote = true
+                    end
+                end
+            end)
+            
+            -- Bước 2: Nếu game không xài RemoteEvent, tìm Pad Sell để bay tới
+            if not firedRemote then
+                -- NẾU TOOL TỰ TÌM BỊ LỖI, ÔNG SỬA TỌA ĐỘ VÀO DÒNG DƯỚI NÀY NHÉ:
+                local defaultSellPos = Vector3.new(0, 50, 0) 
+                
+                local foundPad = false
+                pcall(function()
+                    for _, part in pairs(workspace:GetDescendants()) do
+                        if part:IsA("BasePart") and (part.Name:lower():find("sell") or part.Name:lower():find("shop")) then
+                            defaultSellPos = part.Position + Vector3.new(0, 3, 0)
+                            foundPad = true
+                            break
+                        end
+                    end
+                end)
+
+                -- Teleport đi và về
+                local oldCFrame = hrp.CFrame
+                hrp.CFrame = CFrame.new(defaultSellPos)
+                task.wait(0.5) -- Đợi 0.5s để server nhận diện bán thành công
+                hrp.CFrame = oldCFrame
+                task.wait(2) -- Cooldown để không bị phát hiện hack bay liên tục
+            end
+        end
+    end
+end)
+
+-- ==============================================================================
+-- 8. VÒNG LẶP NHẶT ĐỒ & BUFF CÂY (GIỮ NGUYÊN)
+-- ==============================================================================
+task.spawn(function()
+    while task.wait(0.2) do
+        if isAutoCollect then
+            local char = LocalPlayer.Character
+            if not char or not char:FindFirstChild("HumanoidRootPart") then continue end
+            local hrp = char.HumanoidRootPart
+            pcall(function()
+                local parts = workspace:GetPartBoundsInRadius(hrp.Position, 50)
+                for _, item in pairs(parts) do
+                    local name = item.Name:lower()
+                    if name:find("fruit") or name:find("drop") or name:find("apple") then
+                        if item:FindFirstChildWhichIsA("TouchTransmitter") then
+                            firetouchinterest(hrp, item, 0)
+                            task.wait(0.01)
+                            firetouchinterest(hrp, item, 1)
+                        else
+                            item.CFrame = hrp.CFrame
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+task.spawn(function()
+    while task.wait(3) do
+        if isAntiLightningBuff then
+            local char = LocalPlayer.Character
+            if not char or not char:FindFirstChild("HumanoidRootPart") then continue end
+            local hrp = char.HumanoidRootPart
+            pcall(function()
+                local nearbyParts = workspace:GetPartBoundsInRadius(hrp.Position, 60)
+                local checkedModels = {}
+                for _, part in ipairs(nearbyParts) do
+                    local model = part:FindFirstAncestorOfClass("Model")
+                    if model and not checkedModels[model] then
+                        local mName = model.Name:lower()
+                        if mName:find("tree") or mName:find("plant") then
+                            checkedModels[model] = true
+                            for _, r in pairs(game:GetService("ReplicatedStorage"):GetDescendants()) do
+                                if r:IsA("RemoteEvent") and (r.Name:lower():find("buff") or r.Name:lower():find("bless")) then
+                                    r:FireServer(model, "BypassProtection")
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
